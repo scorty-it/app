@@ -4,6 +4,7 @@ import { pool } from './db.ts'
 import { migra } from './migra.ts'
 import { aggiornaSeVecchio } from './distributori.ts'
 import { aggiornaNegoziSeVecchio } from './negozi.ts'
+import { segnaPosizioniIncerte } from './posizioni.ts'
 import { pulisci } from './pulizia.ts'
 import { caricaConfini } from './territorio.ts'
 
@@ -11,6 +12,10 @@ const segreto = process.env.SEGRETO ?? ''
 if (segreto.length < 32) throw new Error('SEGRETO mancante o troppo corto (almeno 32 caratteri): vedi .env.example')
 
 await migra(pool)
+// I distributori con le coordinate di un altro (posizioni.ts): subito, senza aspettare il prossimo aggiornamento.
+await segnaPosizioniIncerte()
+  .then((n) => console.log(`distributori con la posizione incerta: ${n}`))
+  .catch((e) => console.error('calcolo delle posizioni incerte fallito:', e.message))
 // I confini dei comuni (ISTAT) per il comune dei negozi: si ricaricano solo se il file è cambiato. Un errore non ferma
 // l'API: il caricamento è in una transazione, restano i confini e i comuni di prima, e la mappa del carburante non c'entra.
 const confini = await caricaConfini().catch((e) => console.error('caricamento dei confini fallito:', e.message))

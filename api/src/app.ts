@@ -170,11 +170,15 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
     db.insertInto('anomalie').values({ tipo, dispositivo_id: id, dettagli: JSON.stringify(dettagli) }).execute()
 
   // A quanti metri è un punto da chi scrive, e di che tipo è. La posizione serve solo per questo calcolo e non si salva.
+  // Con la posizione incerta (posizioni.ts) i metri non vogliono dire niente: non si segnala.
   async function distanzaDa(puntoId: number, pos: { lat: number; lon: number }) {
-    const { rows: [punto] } = await sql<{ metri: number; tipo: TipoPunto }>`
-      select ST_Distance(geom, ST_MakePoint(${pos.lon}, ${pos.lat})::geography) as metri, tipo from punti where id = ${puntoId} and attivo
+    const { rows: [punto] } = await sql<{ metri: number; tipo: TipoPunto; posizione_incerta: boolean }>`
+      select ST_Distance(geom, ST_MakePoint(${pos.lon}, ${pos.lat})::geography) as metri, tipo, posizione_incerta from punti where id = ${puntoId} and attivo
     `.execute(db)
     if (!punto) throw errore(404, 'Punto non trovato.')
+    if (punto.posizione_incerta) {
+      throw errore(403, 'Il Ministero dà a questo distributore la posizione di un altro: finché non la corregge non si può segnalare.')
+    }
     return punto
   }
 
@@ -429,13 +433,15 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
   })
 
   // I distributori più vicini a un punto della mappa, con il loro stato. Il punto non si salva.
-  // Con ovest, sud, est e nord solo quelli nella zona inquadrata: da vicino la mappa li mostra tutti.
+  // Mai quelli con la posizione incerta (posizioni.ts): non sono dove direbbero le coordinate.
+  // Con ovest, sud, est e nord solo quelli nella zona inquadrata: da vicino la mappa li mostra tutti. Fino a 400 perché
+  // uno schermo da computer a Napoli centro, allo zoom 13, ne inquadra circa 300; sul telefono l'app ne chiede 150.
   app.get('/api/vicini', {
     schema: {
       querystring: {
         type: 'object', required: ['lat', 'lon'],
         properties: {
-          ...POSIZIONE, n: { type: 'integer', minimum: 1, maximum: 150, default: 20 }, prodotto: QUALSIASI_PRODOTTO, tipo: TIPO,
+          ...POSIZIONE, n: { type: 'integer', minimum: 1, maximum: 400, default: 20 }, prodotto: QUALSIASI_PRODOTTO, tipo: TIPO,
           ovest: POSIZIONE.lon, est: POSIZIONE.lon, sud: POSIZIONE.lat, nord: POSIZIONE.lat,
         },
       },
@@ -447,7 +453,7 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
     const { rows: punti } = await sql<{ id: number; nome: string; tipo: TipoPunto; marchio: string | null; indirizzo: string | null; comune: string | null; lat: number; lon: number; prodotti: Prodotto[] }>`
       select id, nome, tipo, marchio, indirizzo, comune, ST_Y(geom::geometry) as lat, ST_X(geom::geometry) as lon, prodotti
       from punti
-      where attivo and tipo = ${q.tipo} and (${q.prodotto ?? null}::text is null or ${q.prodotto ?? null} = any(prodotti))
+      where attivo and not posizione_incerta and tipo = ${q.tipo} and (${q.prodotto ?? null}::text is null or ${q.prodotto ?? null} = any(prodotti))
         and (not ${zona} or geom::geometry && ST_MakeEnvelope(${q.ovest ?? 0}, ${q.sud ?? 0}, ${q.est ?? 0}, ${q.nord ?? 0}, 4326))
       order by geom <-> ST_MakePoint(${q.lon}, ${q.lat})::geography
       limit ${q.n}
@@ -468,7 +474,7 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
     const dati = await cacheMappa(tipo, async () => {
       const { rows: punti } = await sql<{ id: number; lat: number; lon: number; prodotti: Prodotto[] }>`
         select id, round(ST_Y(geom::geometry)::numeric, 5)::float8 as lat, round(ST_X(geom::geometry)::numeric, 5)::float8 as lon, prodotti
-        from punti where attivo and tipo = ${tipo} order by id
+        from punti where attivo and not posizione_incerta and tipo = ${tipo} order by id
       `.execute(db)
       const { rows: recenti } = await sql<{ id: number }>`
         select distinct s.punto_id as id from segnalazioni s join punti p on p.id = s.punto_id

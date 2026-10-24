@@ -61,14 +61,15 @@ export const soglia = (parola: string) => (parola.length <= 4 ? 0.6 : 0.45)
 const centroSql = (c: Centro) => sql`ST_MakePoint(${c.lon}, ${c.lat})::geography`
 const vende = (prodotto: Prodotto | null) => (prodotto ? sql`and ${prodotto} = any(prodotti)` : sql``)
 
-type Riga = { id: number; nome: string; tipo: TipoPunto; marchio: string | null; indirizzo: string | null; comune: string | null; lat: number; lon: number; prodotti: Prodotto[]; metri: number }
+type Riga = { id: number; nome: string; tipo: TipoPunto; marchio: string | null; indirizzo: string | null; comune: string | null; lat: number; lon: number; prodotti: Prodotto[]; posizione_incerta: boolean; metri: number }
 
 // Ogni parola deve comparire (anche con qualche errore) nel nome, marchio, indirizzo o comune.
 // Ordine: somiglianza media, più un premio se il comune corrisponde, meno una piccola penalità per la distanza
 // dal centro della mappa (fino a 0,25 a 200 km). Senza parole ("benzinaio", "gpl"): i più vicini.
+// Anche quelli con la posizione incerta (posizioni.ts), che non sono sulla mappa: la scheda spiega perché.
 export async function cercaDistributori(d: Domanda, centro: Centro, tipo: TipoPunto) {
   const colonne = sql`id, nome, tipo, marchio, indirizzo, comune, ST_Y(geom::geometry) as lat, ST_X(geom::geometry) as lon, prodotti,
-    ST_Distance(geom, ${centroSql(centro)}) as metri`
+    posizione_incerta, ST_Distance(geom, ${centroSql(centro)}) as metri`
   let righe: Riga[]
   if (!d.parole.length) {
     righe = (await sql<Riga>`

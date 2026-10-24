@@ -2,7 +2,7 @@ import { BellRing, BookOpen, ChartColumn, Code, Database, Fuel, Heart, Info, Mai
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Link, Route, Switch, useLocation } from 'wouter'
-import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
+import { DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { aspetto, type Colore } from './aspetto.ts'
@@ -20,18 +20,23 @@ import { Ricerca } from './Ricerca.tsx'
 import { MieSegnalazioni } from './MieSegnalazioni.tsx'
 import { PaginaAvvisi } from './Avvisi.tsx'
 import { PaginaProvincia } from './PaginaProvincia.tsx'
+import { Pannello } from './Pannello.tsx'
 import { ChiSiamo, ComeFunziona, Contatti, FontiDati, Legenda, Privacy, Province } from './Pagine.tsx'
 import { RAGGIO_SEGNALAZIONE, chiediPosizione, distanza, formatoDistanza } from './posizione.ts'
 import { SchedaPunto, SimboloStato } from './SchedaPunto.tsx'
+import { useSchermoLargo } from './schermo.ts'
 import { Scorrevole } from './Scorrevole.tsx'
 import { breve, geojson, riepilogo, type PuntoMappa } from './sintesi.ts'
 import { impostaTema, useTema, type Tema } from './tema.ts'
 import { NOME_PRODOTTO, PRODOTTI_DI, tipoDi, type Mondo, type Posizione, type Prodotto, type Punto, type StatoPunto } from './tipi.ts'
 
 // Da vicino gli spilli dei distributori nella zona inquadrata, fino a VISIBILI; da lontano le bolle per zona (sintesi.ts).
-// ponytail: su un telefono a Napoli centro con lo zoom 13 sono circa 50; uno schermo da computer inquadra un'area
-// circa sei volte più grande e in città può superare 150: da rivedere con la versione per computer.
+// Allo zoom 13 a Napoli centro un telefono ne inquadra circa 50, un computer da 1920×1080 circa 200 e uno da 2560×1440
+// circa 300: sul computer il tetto è più alto (l'API ne dà fino a 400). Gli spilli restano più radi che sul telefono.
+// ponytail: un 4K senza ingrandimento a Napoli centro potrebbe superare 400; se succede, chiedere quanti sono i punti
+// della zona (in `tutti` ci sono già) invece di un numero fisso.
 const VISIBILI = 150
+const VISIBILI_LARGO = 400
 const VICINI_PER_SEGNALARE = 20 // per cercare quelli entro 300 m bastano i più vicini
 const STATI_FRESCHI = 5 * 60_000 // uno stato più recente di così resta anche se la mappa ricaricata non lo ha ancora
 
@@ -69,6 +74,7 @@ export function App() {
   const [entro300, setEntro300] = useState<{ punto: Punto; metri: number }[]>([])
   const controlli = useRef<ControlliMappa>(null)
   const online = useOnline()
+  const largo = useSchermoLargo()
   const { scelto, scuro } = useTema()
   const tipo = tipoDi(mondo)
   const spesa = mondo === 'spesa'
@@ -170,14 +176,17 @@ export function App() {
     if (centro.zoom < ZOOM_SPILLI) return (setPunti([]), setCaricamento(false))
     let valida = true // scarta le risposte arrivate dopo uno spostamento successivo
     setCaricamento(true)
-    caricaVicini(centro, VISIBILI, filtro, tipo, centro.limiti).then((r) => valida && (mostra(r), setCaricamento(false)))
+    caricaVicini(centro, largo ? VISIBILI_LARGO : VISIBILI, filtro, tipo, centro.limiti).then((r) => valida && (mostra(r), setCaricamento(false)))
     return () => void (valida = false)
-  }, [centro, filtro, tipo, schedaChiusa])
+  }, [centro, filtro, tipo, schedaChiusa, largo])
 
   function apri(p: Punto) {
+    // Sul computer legenda e «Dove sei?» lasciano usabile la mappa: toccando uno spillo la scheda prende il loro posto.
+    setLegenda(false)
+    setEntro300([])
     setSuModulo(false)
     setSelezionato(p.id)
-    controlli.current?.vaiA(p)
+    if (!p.posizione_incerta) controlli.current?.vaiA(p) // altrimenti la mappa andrebbe dove il distributore non è
   }
 
   // Dalla ricerca: un luogo sposta la mappa, un distributore apre la sua scheda anche se non era tra i 20 mostrati.
@@ -423,58 +432,61 @@ export function App() {
         suModulo={suModulo}
       />
 
-      <Drawer open={entro300.length > 0} onOpenChange={(o) => !o && setEntro300([])} showSwipeHandle>
-        <DrawerContent>
-          <div className="px-5 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
-            <DrawerTitle className="text-[22px] font-bold tracking-tight">Dove sei?</DrawerTitle>
-            <DrawerDescription>{spesa ? 'Negozi' : 'Distributori'} entro {RAGGIO_SEGNALAZIONE} m da te</DrawerDescription>
-            <ul className="mt-4 space-y-2">
-              {entro300.map((v) => (
-                <li key={v.punto.id}>
-                  <button
-                    className="flex min-h-16 w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors active:bg-muted"
-                    onClick={() => (setEntro300([]), apri(v.punto))}
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
-                      {spesa ? <ShoppingCart className="size-5" /> : <Fuel className="size-5" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{v.punto.nome}</span>
-                      <span className="block truncate text-[13px] text-muted-foreground">{v.punto.indirizzo ?? v.punto.marchio}</span>
-                    </span>
-                    <span className="text-sm font-semibold tabular-nums">{formatoDistanza(v.metri)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </DrawerContent>
-      </Drawer>
+      <Pannello aperto={entro300.length > 0} onChiudi={() => setEntro300([])} chiudi="Chiudi">
+        <div className="overflow-y-auto px-5 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
+          <DrawerTitle className="text-[22px] font-bold tracking-tight">Dove sei?</DrawerTitle>
+          <DrawerDescription>{spesa ? 'Negozi' : 'Distributori'} entro {RAGGIO_SEGNALAZIONE} m da te</DrawerDescription>
+          <ul className="mt-4 space-y-2">
+            {entro300.map((v) => (
+              <li key={v.punto.id}>
+                <button
+                  className="flex min-h-16 w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors active:bg-muted"
+                  onClick={() => apri(v.punto)}
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+                    {spesa ? <ShoppingCart className="size-5" /> : <Fuel className="size-5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{v.punto.nome}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{v.punto.indirizzo ?? v.punto.marchio}</span>
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums">{formatoDistanza(v.metri)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Pannello>
 
-      <Drawer open={legenda} onOpenChange={setLegenda} showSwipeHandle>
-        <DrawerContent>
-          <div className="space-y-3 overflow-y-auto px-5 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
-            <DrawerTitle className="text-[22px] font-bold tracking-tight">Legenda</DrawerTitle>
-            <DrawerDescription>
-              Da vicino vedi {spesa ? 'i negozi' : 'i distributori'} della zona inquadrata. Da lontano le bolle riassumono le zone: il numero dice quanti
-              {spesa ? ' negozi' : ' distributori'} hanno notizie, l’anello come sono messi, e un cerchio vuoto è una zona senza notizie. Tocca una bolla per
-              avvicinarti. Contano le segnalazioni delle ultime 24 ore; le più recenti pesano di più.
-            </DrawerDescription>
-            <div className="flex items-center gap-3 rounded-2xl bg-muted p-3.5 text-sm">
-              <Indicatore valore={0.75} className="h-10 w-12 shrink-0 text-foreground" />
-              <span>L’indicatore in basso riassume la zona: più la lancetta va verso il verde, più {spesa ? 'negozi hanno scorte' : 'distributori hanno carburante'}.</span>
-            </div>
-            <Legenda />
-            <Link href="/come-funziona" onClick={() => setLegenda(false)} className="block py-2 text-sm font-semibold underline underline-offset-2">
-              Come calcoliamo lo stato
-            </Link>
+      <Pannello aperto={legenda} onChiudi={() => setLegenda(false)} chiudi="Chiudi la legenda">
+        <div className="space-y-3 overflow-y-auto px-5 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
+          <DrawerTitle className="text-[22px] font-bold tracking-tight">Legenda</DrawerTitle>
+          <DrawerDescription>
+            Da vicino vedi {spesa ? 'i negozi' : 'i distributori'} della zona inquadrata. Da lontano le bolle riassumono le zone: il numero dice quanti
+            {spesa ? ' negozi' : ' distributori'} hanno notizie, l’anello come sono messi, e un cerchio vuoto è una zona senza notizie. Tocca una bolla per
+            avvicinarti. Contano le segnalazioni delle ultime 24 ore; le più recenti pesano di più.
+          </DrawerDescription>
+          <div className="flex items-center gap-3 rounded-2xl bg-muted p-3.5 text-sm">
+            <Indicatore valore={0.75} className="h-10 w-12 shrink-0 text-foreground" />
+            <span>L’indicatore in basso riassume la zona: più la lancetta va verso il verde, più {spesa ? 'negozi hanno scorte' : 'distributori hanno carburante'}.</span>
           </div>
-        </DrawerContent>
-      </Drawer>
+          <Legenda />
+          <Link href="/come-funziona" onClick={() => setLegenda(false)} className="block py-2 text-sm font-semibold underline underline-offset-2">
+            Come calcoliamo lo stato
+          </Link>
+        </div>
+      </Pannello>
 
       <Sheet open={menu} onOpenChange={setMenu}>
-        {/* Il menu scorre: su un telefono basso, con le barre del browser, il fondo (tema, contatti) non deve finire fuori. */}
-        <SheetContent side="left" className="w-[85vw] max-w-sm overflow-y-auto">
+        {/* Il menu scorre: su un telefono basso, con le barre del browser, il fondo (tema, contatti) non deve finire fuori.
+            Sul computer sta nella colonna di sinistra, staccato dai bordi come la scheda; il velo resta. */}
+        <SheetContent
+          side="left"
+          className={cn(
+            'w-[85vw] max-w-sm overflow-y-auto',
+            largo && 'shadow-float data-[side=left]:inset-y-4 data-[side=left]:left-4 data-[side=left]:h-auto data-[side=left]:w-[440px] data-[side=left]:max-w-none data-[side=left]:sm:max-w-none data-[side=left]:rounded-3xl data-[side=left]:border',
+          )}
+        >
           <SheetHeader className="flex-row items-center gap-3 pt-6">
             <Marchio className="size-12 shrink-0" />
             <div>

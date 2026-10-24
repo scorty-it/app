@@ -6,6 +6,7 @@
 import { sql } from 'kysely'
 import { comuneUfficiale, comuniIgnoti } from './comuni.ts'
 import { db, type Prodotto, type TipoPunto } from './db.ts'
+import { segnaPosizioniIncerte } from './posizioni.ts'
 import { CARBURANTI } from './prodotti.ts'
 import { assegnaComuniNegozi } from './territorio.ts'
 
@@ -266,8 +267,15 @@ export async function salvaImpianti(impianti: Impianto[], fonte: Fonte, tipo: Ti
   })
 }
 
-// Prima il Ministero; se non risponde e non abbiamo ancora i suoi dati, OpenStreetMap.
+// Dopo ogni aggiornamento si ricalcolano i distributori con le coordinate di un altro (posizioni.ts).
 export async function aggiornaDistributori({ soloOsm = false } = {}) {
+  const esito = await scaricaESalva(soloOsm)
+  console.log(`distributori con la posizione incerta: ${await segnaPosizioniIncerte()}`)
+  return esito
+}
+
+// Prima il Ministero; se non risponde e non abbiamo ancora i suoi dati, OpenStreetMap.
+async function scaricaESalva(soloOsm: boolean) {
   let errore: Error | null = null
   if (!soloOsm) {
     try {

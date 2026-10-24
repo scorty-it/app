@@ -53,6 +53,7 @@ export interface Punto extends Posizione {
   indirizzo: string | null
   comune: string | null
   prodotti: Prodotto[]
+  posizione_incerta?: boolean // solo dalla ricerca: il Ministero gli dà le coordinate di un altro (api/src/posizioni.ts)
 }
 
 export interface StatoProdotto {

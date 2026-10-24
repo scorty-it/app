@@ -24,6 +24,7 @@ export interface DB {
     attivo: Generated<boolean>
     aggiornato_il: Generated<Date>
     prezzi_comunicati_il: Date | null
+    posizione_incerta: Generated<boolean> // le coordinate di un altro distributore (posizioni.ts)
   }
   prezzi: {
     punto_id: number

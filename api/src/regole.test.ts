@@ -11,6 +11,7 @@ import { salvaImpianti } from './distributori.ts'
 import { BIT, firmaToken, zeriIniziali } from './firme.ts'
 import { MAX_FONTI_AL_GIORNO } from './fonti.ts'
 import { migra } from './migra.ts'
+import { segnaPosizioniIncerte } from './posizioni.ts'
 import { pulisci } from './pulizia.ts'
 
 const attivo = process.env.PGDATABASE?.endsWith('_test') ?? false
@@ -854,6 +855,60 @@ describe('regole anti-abuso', { skip: !attivo && 'serve PGDATABASE che finisca c
     const zona = `ovest=${NAPOLI.lon - 0.2}&sud=${NAPOLI.lat - 0.2}&est=${NAPOLI.lon + 0.2}&nord=${NAPOLI.lat + 0.2}`
     const r = (await app.inject({ url: `/api/vicini?lat=${NAPOLI.lat}&lon=${NAPOLI.lon}&n=150&${zona}` })).json()
     assert.deepEqual(r.map((x: { punto: { nome: string } }) => x.punto.nome), ['Napoli'])
+  })
+
+  test('i vicini sono al massimo 400 per richiesta: uno schermo da computer a Napoli centro ne inquadra fino a circa 300', async () => {
+    const vicini = (n: number) => app.inject({ url: `/api/vicini?lat=${NAPOLI.lat}&lon=${NAPOLI.lon}&n=${n}` })
+    assert.equal((await vicini(400)).statusCode, 200)
+    assert.equal((await vicini(401)).statusCode, 400)
+  })
+
+  test('un distributore nella posizione di un altro con un indirizzo diverso ha la posizione incerta: niente mappa né segnalazioni, sì ricerca', async () => {
+    // Come i distributori IP di Napoli: vie diverse, stesse coordinate. Più due record della stessa via (doppioni della fonte).
+    const BRINDISI = { lat: 40.63, lon: 17.94 }
+    const LECCE = { lat: 40.35, lon: 18.17 }
+    const nuovo = async (id: string, indirizzo: string, comune: string, p: { lat: number; lon: number }) => (await sql<{ id: number }>`
+      insert into punti (nome, indirizzo, comune, geom, prodotti, fonte, id_fonte)
+      values ('Mandragola', ${indirizzo}, ${comune}, ST_MakePoint(${p.lon}, ${p.lat})::geography, '{benzina,gasolio}', 'test-incerta', ${id}) returning id`.execute(db)).rows[0].id
+    const lettura = costruisciApp({ segreto: 's'.repeat(32), passwordAdmin: ADMIN })
+    lettura.log.level = 'silent'
+    try {
+      const a = await nuovo('a', 'Via Appia 10', 'Brindisi', BRINDISI)
+      const b = await nuovo('b', 'Via dei Bastioni 5', 'Brindisi', vicino(BRINDISI, 2))
+      const c = await nuovo('c', 'Via Taranto 1', 'Lecce', LECCE)
+      const d = await nuovo('d', 'Via Taranto 3', 'Lecce', vicino(LECCE, 1))
+      assert.equal(await segnaPosizioniIncerte(), 2)
+      const incerta = async (id: number) => (await sql<{ x: boolean }>`select posizione_incerta as x from punti where id = ${id}`.execute(db)).rows[0].x
+      assert.deepEqual([await incerta(a), await incerta(b), await incerta(c), await incerta(d), await incerta(napoli)], [true, true, false, false, false])
+
+      // Non sono sulla mappa: né spilli né bolle.
+      const ids = async (p: { lat: number; lon: number }) =>
+        ((await lettura.inject({ url: `/api/vicini?lat=${p.lat}&lon=${p.lon}&n=10` })).json() as { punto: { id: number } }[]).map((x) => x.punto.id)
+      assert.ok(!(await ids(BRINDISI)).some((id) => id === a || id === b))
+      const aLecce = await ids(LECCE)
+      assert.ok(aLecce.includes(c) && aLecce.includes(d))
+      const mappa = ((await lettura.inject({ url: '/api/mappa' })).json() as { punti: [number][] }).punti.map((x) => x[0])
+      assert.ok(!mappa.includes(a) && !mappa.includes(b) && mappa.includes(c) && mappa.includes(d))
+
+      // La ricerca li trova, con il segno, così la scheda spiega perché non sono sulla mappa.
+      const trovati = ((await lettura.inject({ url: `/api/cerca?q=mandragola&lat=${BRINDISI.lat}&lon=${BRINDISI.lon}&tipo=distributore` })).json() as
+        { distributori: { punto: { id: number; posizione_incerta: boolean } }[] }).distributori
+      assert.deepEqual(trovati.map((t) => [t.punto.id, t.punto.posizione_incerta]).sort(), [[a, true], [b, true], [c, false], [d, false]].sort())
+
+      // Non si segnala: non si può sapere chi è davvero lì.
+      const t = await nuovoDispositivo()
+      const r = await segnala(t, a, vicino(BRINDISI, 50))
+      assert.equal(r.statusCode, 403)
+      assert.match(r.json().message, /posizione/)
+
+      // Quando la fonte corregge le coordinate, il segno sparisce al calcolo successivo.
+      await sql`update punti set geom = ST_MakePoint(${BRINDISI.lon}, ${BRINDISI.lat + 0.01})::geography where id = ${b}`.execute(db)
+      assert.equal(await segnaPosizioniIncerte(), 0)
+      assert.deepEqual([await incerta(a), await incerta(b)], [false, false])
+    } finally {
+      await lettura.close()
+      await sql`delete from punti where fonte = 'test-incerta'`.execute(db)
+    }
   })
 
   test('mappa da lontano: tutti i distributori compatti, gli stati solo di quelli con notizie', async () => {

@@ -43,7 +43,8 @@ interface Props {
   controlli: React.RefObject<ControlliMappa | null>
 }
 
-// Da vicino i distributori sono al massimo 150: gli spilli sono elementi HTML e si animano con il CSS (vedi .spillo in index.css).
+// Da vicino i distributori sono al massimo 150 sul telefono e 400 sul computer: gli spilli sono elementi HTML e si animano
+// con il CSS (vedi .spillo in index.css).
 interface Spillo {
   marker: maplibregl.Marker
   el: HTMLButtonElement
@@ -223,6 +224,7 @@ export function Mappa(props: Props) {
     let nuovi = 0
 
     for (const p of punti) {
+      if (p.posizione_incerta) continue // aperto dalla ricerca: le sue coordinate sono quelle di un altro distributore
       const a = aspetto(stati.get(p.id), filtro, ora)
       const spec = { ...a, forma: p.tipo === 'negozio' ? ('quadrato' as const) : ('goccia' as const) }
       const icona = nomeIcona(spec)

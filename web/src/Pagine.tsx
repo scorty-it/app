@@ -143,6 +143,10 @@ export function ComeFunziona() {
       <h2>Regole contro gli abusi</h2>
       <ul>
         <li>Segnalazioni e conferme solo entro 300 m dal distributore.</li>
+        <li>
+          Se il Ministero dà a un distributore la posizione di un altro, con un indirizzo diverso, non sappiamo dov’è davvero: non lo
+          mettiamo sulla mappa e non si può segnalare finché il Ministero non corregge i dati. Si trova comunque con la ricerca.
+        </li>
         <li>Al massimo 10 segnalazioni all’ora per telefono, più limiti per indirizzo di rete.</li>
         <li>Non si può confermare la propria segnalazione.</li>
         <li>

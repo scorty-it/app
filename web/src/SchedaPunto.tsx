@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { navigate } from 'wouter/use-browser-location'
 import { Button } from '@/components/ui/button'
-import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
+import { DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
 import { cn } from '@/lib/utils'
 import {
   COLORE_STATO, PILLOLA, type Colore, affollato, alternative, quando, tempoFa, testoPersone,
@@ -14,7 +14,7 @@ import { Correzione } from './Correzione.tsx'
 import { SchedaNegozio } from './SchedaNegozio.tsx'
 import { apriScheda, caricaPrezzi, segnala, segnalaCoda, vota, type Prezzo } from './dati.ts'
 import { DISTANZA_MAX, RAGGIO_SEGNALAZIONE, chiediPosizione, distanza, formatoDistanza } from './posizione.ts'
-import { useSchermoLargo } from './schermo.ts'
+import { Pannello } from './Pannello.tsx'
 import {
   NOME_CODA, NOME_PRODOTTO, NOME_STATO, mondoDi, nomeInFrase, nomeStato,
   type LivelloCoda, type Mondo, type Posizione, type Prodotto, type Punto, type Stato, type StatoProdotto, type StatoPunto,
@@ -38,35 +38,13 @@ export function SchedaPunto(props: Props) {
   if (props.punto) ultimo.current = props.punto
   const punto = ultimo.current
 
-  // Sul telefono la scheda sale dal basso; sul computer è un pannello a sinistra, alto quanto lo schermo, e la mappa
-  // accanto resta usabile (niente velo): si può toccare un altro distributore senza chiuderla.
-  const largo = useSchermoLargo()
+  // Sul computer la mappa accanto resta usabile: si può toccare un altro distributore senza chiudere la scheda.
   return (
-    <Drawer
-      open={!!props.punto}
-      onOpenChange={(aperto) => !aperto && props.onChiudi()}
-      showSwipeHandle={!largo}
-      swipeDirection={largo ? 'left' : 'down'}
-      modal={!largo}
-    >
-      <DrawerContent
-        className={cn(
-          // Staccato dai bordi: niente fascia di colore verso il bordo dello schermo (after), che serve solo ai pannelli attaccati.
-          largo && 'shadow-float [--drawer-inset:1rem] after:hidden data-[swipe-axis=x]:sm:[--drawer-content-width:440px] data-[swipe-direction=left]:rounded-3xl data-[swipe-direction=left]:border',
-        )}
-      >
-        {largo && (
-          <div className="flex justify-end px-3 pt-3">
-            <DrawerClose aria-label="Chiudi la scheda" className="flex size-9 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70">
-              <X className="size-4" />
-            </DrawerClose>
-          </div>
-        )}
-        {punto && (punto.tipo === 'negozio'
-          ? <SchedaNegozio key={punto.id} {...props} punto={punto} />
-          : <Contenuto key={punto.id} {...props} punto={punto} />)}
-      </DrawerContent>
-    </Drawer>
+    <Pannello aperto={!!props.punto} onChiudi={props.onChiudi} chiudi="Chiudi la scheda">
+      {punto && (punto.tipo === 'negozio'
+        ? <SchedaNegozio key={punto.id} {...props} punto={punto} />
+        : <Contenuto key={punto.id} {...props} punto={punto} />)}
+    </Pannello>
   )
 }
 
@@ -94,8 +72,10 @@ function Contenuto({ punto, punti, stati, filtro, posizione, onPosizione, onSele
 
   const stato = stati.get(punto.id)
   const righe = new Map(stato?.prodotti.map((p) => [p.prodotto, p]))
-  const metri = posizione ? distanza(posizione, punto) : null
-  const modo = modoDi(metri)
+  // Con le coordinate di un altro distributore (posizione incerta) la distanza non vuol dire niente: si consulta e basta.
+  const incerta = !!punto.posizione_incerta
+  const metri = posizione && !incerta ? distanza(posizione, punto) : null
+  const modo = incerta ? 'troppo' : modoDi(metri)
   const prodotti = [...punto.prodotti].sort((a, b) => +(b === filtro) - +(a === filtro))
   const finiti = prodotti.filter((p) => righe.get(p)?.stato === 'esaurito')
   const prodottoAlt = filtro && punto.prodotti.includes(filtro) ? filtro : (finiti[0] ?? null)
@@ -143,7 +123,13 @@ function Contenuto({ punto, punti, stati, filtro, posizione, onPosizione, onSele
         <Notizie stato={stato} />
         {modo !== 'troppo' && <CiVado punto={punto} stato={stato} onPosizione={onPosizione} />}
 
-        {modo === 'troppo' && (
+        {incerta && (
+          <div className="rounded-2xl bg-amber-50 p-3.5 text-sm text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
+            Il Ministero dà a questo distributore la posizione di un altro, con un indirizzo diverso: non sappiamo dov’è davvero.
+            Per questo non è sulla mappa e per ora non si può segnalare. Torna normale quando il Ministero corregge i dati.
+          </div>
+        )}
+        {modo === 'troppo' && !incerta && (
           <div className="rounded-2xl bg-muted p-3.5 text-sm">
             Sei a {formatoDistanza(metri!)}: puoi consultare, ma si segnala solo entro {DISTANZA_MAX / 1000} km.{' '}
             <AggiornaPosizione onPosizione={onPosizione} />
@@ -164,7 +150,7 @@ function Contenuto({ punto, punti, stati, filtro, posizione, onPosizione, onSele
             </p>
           </section>
         )}
-        {metri == null && (
+        {metri == null && !incerta && (
           <p className="text-sm text-muted-foreground">
             Sei qui? Per segnalare ti chiederemo la posizione: serve solo a verificare quanto sei vicino, non la salviamo.
           </p>

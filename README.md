@@ -72,6 +72,7 @@ Tutte le regole sono applicate dal server, non solo dall’app. Si possono contr
 | Regola | Dettaglio |
 |---|---|
 | Distanza | Entro 300 m sul posto, 30 km a distanza (verifica con PostGIS) |
+| Posizione incerta | Se il Ministero dà a un distributore le coordinate di un altro con un indirizzo diverso (entro 5 m), al massimo uno dei due è davvero lì: non stanno sulla mappa e non si segnalano finché la fonte non li corregge; la ricerca li trova ([`api/src/posizioni.ts`](api/src/posizioni.ts)) |
 | Limiti per telefono | 10 azioni all’ora (una visita al negozio conta come un’azione); al massimo 3 segnalazioni a distanza all’ora |
 | «Ci vado» | Un solo «Ci vado» attivo per telefono, al massimo 3 all’ora, nel budget a parte delle segnalazioni; vale un’ora |
 | Limiti per rete | Scritture e nuovi telefoni limitati per indirizzo IP, solo in memoria |

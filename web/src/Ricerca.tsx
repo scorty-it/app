@@ -175,7 +175,7 @@ export function Ricerca({ centro, mondo, onCambiaMondo, onChiudi, onLuogo, onDis
   )
 }
 
-const dove = (t: Trovato) => [t.punto.indirizzo, t.punto.comune, formatoDistanza(t.metri)].filter(Boolean).join(' · ')
+const dove = (t: Trovato) => [t.punto.indirizzo, t.punto.comune, t.punto.posizione_incerta ? 'posizione incerta' : formatoDistanza(t.metri)].filter(Boolean).join(' · ')
 
 // Lo stato dei carburanti con notizie, già nei risultati: si vede prima ancora di aprire la scheda.
 function StatoBreve({ trovato }: { trovato: Trovato }) {
