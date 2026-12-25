@@ -75,11 +75,17 @@ Le volte dopo basta il punto 5, con un token ancora valido. Se ci sono migrazion
 
 ## Dominio
 
-1. Aggiungi `scorty.it` a Cloudflare (piano Free) e **controlla che abbia copiato tutti i record DNS, soprattutto quelli della posta (MX, SPF, DKIM)**. Poi cambia i nameserver dal registrar.
-2. Togli i record A/AAAA del vecchio server e in *Workers → scorty → Settings → Domains & Routes* aggiungi `scorty.it` come dominio.
-3. *SSL/TLS → Edge Certificates*: attiva *Always Use HTTPS*.
-4. *Rules → Redirect Rules*: da `www.scorty.it` a `https://scorty.it`, permanente, tenendo percorso e parametri (serve un record DNS `www` con il proxy attivo).
-5. *Web Analytics*: spento per il dominio. Cloudflare può inserire da solo il suo script, e Scorty non usa statistiche di terze parti.
+L'ordine conta: un nameserver cambiato con DNSSEC ancora attivo blocca il dominio, posta compresa.
+
+1. **Zona.** Aggiungi `scorty.it` a Cloudflare (piano Free) **senza cambiare ancora i nameserver**. Confronta i record con la zona del vecchio gestore: la scansione non li trova tutti, e per `scorty.it` mancavano le tre firme DKIM (`key1`, `key2` e `key3._domainkey`) e due SRV della posta. I record della posta vanno *DNS only*.
+2. **DNSSEC.** Spegnilo dal registrar e aspetta che `dig DS scorty.it +short` non risponda più niente, poi ancora un'ora (il TTL del record).
+3. **Nameserver.** Dal registrar metti i due di Cloudflare e aspetta che il dominio risulti *Active*: da pochi minuti a 24 ore.
+4. **Worker.** Elimina il record A `@` del vecchio server, poi *Workers & Pages → scorty → Settings → Domains & Routes → Add → Custom Domain*: `scorty.it`.
+5. **HTTPS.** Nella pagina del dominio, *SSL/TLS → Edge Certificates*: attiva *Always Use HTTPS*. Non compare se la cifratura in *SSL/TLS → Overview* è *Off*.
+6. **`www`.** Record A `www` verso `192.0.2.1` (indirizzo finto) con il proxy attivo, e in *Rules → Redirect Rules* il modello *Redirect from WWW to root*, 301, tenendo i parametri.
+7. ***Web Analytics*:** spento per il dominio. Cloudflare può inserire da solo il suo script, e Scorty non usa statistiche di terze parti.
+
+Il sottodominio `workers.dev` è uno per tutto l'account: se lo cambi, l'indirizzo vecchio smette di funzionare e chi l'aveva aperto vede l'app salvata sul telefono, ma senza mappa.
 
 ## Aggiornamento giornaliero dei dati
 
