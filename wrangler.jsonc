@@ -1,0 +1,18 @@
+// Scorty su Cloudflare, piano gratuito: come si pubblica è in docs/cloudflare.md.
+{
+  "name": "scorty",
+  "main": "api/src/cloudflare.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": { "DOMINIO": "scorty.it", "GIURISDIZIONE": "eu" },
+  "durable_objects": { "bindings": [{ "name": "API", "class_name": "Api" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Api"] }],
+  "triggers": { "crons": ["2 * * * *"] },
+  // Privacy: i log di Cloudflare conterrebbero gli indirizzi delle richieste, con posizione e testo cercato.
+  "observability": { "enabled": false }
+}

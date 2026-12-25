@@ -318,8 +318,10 @@ export function Privacy() {
       </ul>
       <h2>Servizi esterni</h2>
       <p>
-        Il server di Scorty è ospitato da OVHcloud in Germania, nell’Unione Europea, che tratta i dati per nostro conto come responsabile
-        del trattamento. La mappa di base viene caricata da OpenFreeMap (tiles.openfreemap.org), che riceve il tuo indirizzo IP come ogni sito che
+        Il sito e il server di Scorty stanno su Cloudflare e il database su Neon, a Francoforte: trattano i dati per nostro conto come
+        responsabili del trattamento. Il server e il database sono nell’Unione Europea, ma le due società sono americane e le richieste
+        passano dal nodo di Cloudflare più vicino a te. Cloudflare riceve il tuo indirizzo IP per consegnarti le pagine e proteggere il
+        sito. La mappa di base viene caricata da OpenFreeMap (tiles.openfreemap.org), che riceve il tuo indirizzo IP come ogni sito che
         visiti. Quando cerchi un indirizzo, il testo che scrivi viene inviato dal nostro server a{' '}
         <a href="https://photon.komoot.io">Photon</a> (servizio di komoot su dati OpenStreetMap), insieme a una zona di circa 10 km
         intorno al centro della mappa per preferire i risultati vicini. Photon non riceve il tuo indirizzo IP. Le ricerche non vengono

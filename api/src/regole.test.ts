@@ -354,6 +354,22 @@ describe('regole anti-abuso', { skip: !attivo && 'serve PGDATABASE che finisca c
       }
     })
 
+    test('con una durata massima il server chiude il collegamento a /api/eventi e smette di contarlo', async () => {
+      const breve = costruisciApp({ segreto: 's'.repeat(32), passwordAdmin: ADMIN, registro: false, durataEventi: 100 })
+      const collegati = async () =>
+        (await breve.inject({ url: '/api/admin/statistiche', headers: { authorization: `Bearer ${ADMIN}` } })).json().collegati
+      try {
+        await breve.listen({ port: 0, host: '127.0.0.1' })
+        const { port } = breve.server.address() as { port: number }
+        await new Promise<void>((ok, no) => {
+          http.get({ port, host: '127.0.0.1', path: '/api/eventi' }, (res) => res.resume().on('end', ok)).on('error', no)
+        })
+        assert.equal(await collegati(), 0)
+      } finally {
+        await breve.close()
+      }
+    })
+
     test('confermare o smentire una segnalazione in un punto chiude il «Ci vado» lì', async () => {
       await pulisciGruppo()
       const [autore, votante] = [await telefono(), await telefono()]

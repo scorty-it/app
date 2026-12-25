@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import Fastify, { type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify'
 import { sql, type QueryExecutorProvider } from 'kysely'
 import { decidiAvviso, rssAvvisi, testoAvviso, type AvvisoSalvato, type TipoAvviso } from './avvisi.ts'
 import {
@@ -122,13 +122,20 @@ export interface ConfigAvvisi {
   invia: (canale: string, testo: string, quando: Date) => Promise<boolean>
 }
 
-export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto: string; passwordAdmin?: string; avvisi?: ConfigAvvisi }) {
+// `registro: false` spegne pino, che su Cloudflare non parte (cloudflare.ts).
+// `durataEventi`: dopo quanti ms chiudere un collegamento a /api/eventi, dove il server non sa se chi ascoltava è andato
+// via (Cloudflare). Il browser si ricollega da solo. Senza, resta aperto finché non chiude lui.
+export function costruisciApp({ segreto, passwordAdmin = '', avvisi, registro = true, durataEventi }: {
+  segreto: string; passwordAdmin?: string; avvisi?: ConfigAvvisi; registro?: boolean; durataEventi?: number
+}) {
+  const logger: FastifyServerOptions['logger'] = registro && {
+    // Privacy: nei log niente IP né corpo delle richieste (che contiene le coordinate).
+    serializers: { req: (req) => ({ method: req.method, url: req.url.split('?')[0] }) },
+  }
   const app = Fastify({
     trustProxy: true, // dietro Caddy: req.ip viene da X-Forwarded-For
-    logger: {
-      // Privacy: nei log niente IP né corpo delle richieste (che contiene le coordinate).
-      serializers: { req: (req) => ({ method: req.method, url: req.url.split('?')[0] }) },
-    },
+    logger,
+    pluginTimeout: 0, // non usiamo plugin, e il suo timer su Cloudflare non può partire all'avvio (cloudflare.ts)
   })
 
   // ponytail: limiti fissi pensati per le reti mobili, dove molti telefoni escono dallo stesso IP. Da tarare sui dati reali.
@@ -136,7 +143,6 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
   const limiteDispositivi = creaLimite(30, 60 * 60 * 1000)
   const limiteCorrezioni = creaLimite(10, 60 * 60 * 1000)
   const sfideUsate = new Map<string, number>() // una sfida risolta vale per un solo dispositivo
-  setInterval(() => sfideUsate.forEach((scade, s) => scade < Date.now() && sfideUsate.delete(s)), 10 * 60 * 1000).unref()
 
   app.addHook('onRequest', async (req) => {
     if (req.method === 'POST' && !limiteScritture(req.ip)) throw errore(429, 'Troppe richieste da questa rete. Riprova tra poco.')
@@ -152,6 +158,7 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
     const r = req.body as { sfida: string; firma: string; nonce: number }
     if (!sfidaRisolta(segreto, r) || sfideUsate.has(r.sfida)) throw errore(400, 'Verifica non riuscita. Ricarica la pagina.')
     if (!limiteDispositivi(req.ip)) throw errore(429, 'Troppi dispositivi nuovi da questa rete. Riprova più tardi.')
+    sfideUsate.forEach((scade, s) => scade < Date.now() && sfideUsate.delete(s))
     sfideUsate.set(r.sfida, scadenzaSfida(r.sfida))
     const { id } = await db.insertInto('dispositivi').defaultValues().returning('id').executeTakeFirstOrThrow()
     return { token: firmaToken(segreto, id) }
@@ -308,7 +315,8 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
   // Aggiornamenti in tempo reale (Server-Sent Events).
   // ponytail: ogni cambio va a tutti i collegati; iscrizione per zona se il traffico cresce.
   const collegati = new Set<ServerResponse>()
-  const battito = setInterval(() => collegati.forEach((c) => c.write(': ping\n\n')), 25_000).unref()
+  // Il battito c'è solo finché qualcuno è collegato: su Cloudflare un timer sempre attivo terrebbe acceso il server.
+  let battito: NodeJS.Timeout | undefined
   app.addHook('onClose', async () => {
     clearInterval(battito)
     collegati.forEach((c) => c.end())
@@ -319,7 +327,16 @@ export function costruisciApp({ segreto, passwordAdmin = '', avvisi }: { segreto
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' })
     reply.raw.write(': collegato\n\n')
     collegati.add(reply.raw)
-    req.raw.on('close', () => collegati.delete(reply.raw))
+    battito ??= setInterval(() => collegati.forEach((c) => c.write(': ping\n\n')), 25_000).unref()
+    const stacca = () => {
+      clearTimeout(scadenza)
+      collegati.delete(reply.raw)
+      if (collegati.size) return
+      clearInterval(battito)
+      battito = undefined
+    }
+    const scadenza = durataEventi ? setTimeout(() => { stacca(); reply.raw.end() }, durataEventi) : undefined
+    req.raw.on('close', stacca)
   })
 
   async function aggiorna(puntoId: number) {

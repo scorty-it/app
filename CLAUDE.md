@@ -39,6 +39,9 @@ docker compose up -d --build                     # database, API, Caddy
 docker compose exec api node src/distributori.ts # aggiorna i distributori dal Ministero
 ```
 
+## Cloudflare
+La stessa API gira anche in un Durable Object (`api/src/cloudflare.ts`, guida in `docs/cloudflare.md`). In `costruisciApp` e nei moduli che importa niente timer, rete, file o numeri casuali al caricamento: Workers li rifiuta. Le intestazioni stanno sia nel `Caddyfile` sia in `web/public/_headers`.
+
 ## Security review
 - `.githooks/pre-push` lancia la skill `security-review-range` esattamente su quello che si pusha (aree in `.githooks/security-review-areas`) e blocca su HIGH/MEDIUM con confidenza ≥ 8/10, o se la review non riesce a girare. Serve Claude Code; si attiva una volta per clone con `git config core.hooksPath .githooks`. Saltarla solo di proposito: `SKIP_SECURITY_REVIEW=1 git push`. Test del hook: `bash scripts/test/pre_push_hook_test.sh`.
 - Review di un intervallo o di tutto il codice: `/security-review-range <base>..HEAD` oppure `all`, sempre con l'intervallo esplicito.

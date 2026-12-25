@@ -143,6 +143,17 @@ export function leggiCanali(testo: string | undefined): Record<string, string> {
   return Object.fromEntries(coppie.filter(([regione, canale]) => regione && /^@\w{5,}$/.test(canale ?? '')))
 }
 
+// Senza token o canali (sviluppo, una copia di Scorty senza bot) gli avvisi restano solo nel feed RSS delle province.
+export function configAvvisi(env: Record<string, string | undefined>) {
+  const token = env.TELEGRAM_TOKEN ?? ''
+  const canali = leggiCanali(env.TELEGRAM_CANALI)
+  if (!token || !Object.keys(canali).length) return undefined
+  return {
+    origine: `https://${env.DOMINIO || 'scorty.it'}`, canali,
+    invia: (canale: string, testo: string, quando: Date) => inviaTelegram(token, canale, testo, quando),
+  }
+}
+
 const ENTITA: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }
 const xml = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITA[c])
 

@@ -3,7 +3,7 @@
 database: api/db/migrazioni api/db/esempio.sql api/src/db.ts api/src/migra.ts api/src/pulizia.ts
 backend: api/src api/tsconfig.json
 dipendenze: api/package.json api/package-lock.json web/package.json web/package-lock.json
-deploy: compose.yml Caddyfile api/Dockerfile api/.dockerignore web/Dockerfile web/.dockerignore .env.example .gitignore scripts
+deploy: compose.yml Caddyfile api/Dockerfile api/.dockerignore web/Dockerfile web/.dockerignore .env.example .gitignore scripts wrangler.jsonc .github
 client: web/src web/public web/index.html web/vite.config.ts web/tsconfig.json web/components.json
 tooling: .githooks .claude CLAUDE.md
 # Non si rivedono: documentazione per le persone, test, immagini del marchio, dati di esempio e dati generati.

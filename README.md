@@ -102,6 +102,8 @@ Telefono (PWA) ──HTTPS──▶ Caddy ──┬── /        sito statico 
 - **`Caddyfile`**: HTTPS automatico, intestazioni di sicurezza (CSP) e nessun log di accesso.
 - **`marchio/`**: logo, icona e avatar in SVG e PNG.
 
+Scorty può girare anche senza server, sui piani gratuiti di Cloudflare e Neon: [docs/cloudflare.md](docs/cloudflare.md).
+
 ## Avvio in locale
 
 Servono Docker con Docker Compose.

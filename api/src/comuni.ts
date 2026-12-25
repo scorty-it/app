@@ -1,9 +1,9 @@
 // Il comune di un distributore con il nome ufficiale dell'ISTAT di oggi: le fonti scrivono ancora comuni fusi
 // («Rossano» per Corigliano-Rossano) e grafie loro («Pomigliano D'Arco»). Tabelle da comuni-istat.ts.
-import { readFile } from 'node:fs/promises'
+import file from '../db/comuni-istat.json' with { type: 'json' }
 import type { TabelleComuni } from './comuni-istat.ts'
 
-const tabelle: TabelleComuni = JSON.parse(await readFile(new URL('../db/comuni-istat.json', import.meta.url), 'utf8'))
+const tabelle: TabelleComuni = file
 
 // Senza accenti, maiuscole e punteggiatura, come scorty_norm; «j» vale «i» (Jonico, Ionico).
 const chiave = (nome: string, provincia: string) =>

@@ -1,0 +1,2 @@
+# Il widget è una pagina sola per tutte le province (nel Caddyfile: rewrite * /widget.html).
+/widget/* /widget 200
