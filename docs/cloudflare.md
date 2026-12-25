@@ -29,33 +29,49 @@ Superato un limite il servizio si ferma fino al rinnovo, non si paga: durante un
 
 ## Prima pubblicazione
 
-Servono Node.js 22, un account Cloudflare e uno Neon.
+Servono Node.js 22, un account Cloudflare e uno Neon. I segreti si incollano solo nel terminale con `read -rs`, che non li mostra e non li lascia nella cronologia.
 
-1. **Neon.** Crea un progetto con PostgreSQL 17 nella regione di Francoforte. Dai dati di collegamento prendi l'indirizzo **diretto**, senza `-pooler`.
-2. **Segreti.** Crea `.env.cloudflare` nella cartella principale (è escluso da Git):
+1. **Neon.** Crea un progetto con PostgreSQL 17 (la versione di `compose.yml`) nella regione di Francoforte. Non seguire la guida automatica di Neon (`neon init`, `neon deploy`): serve ad app non ancora collegate e può scrivere nel `.env` di sviluppo. In *Connect* clicca *Show password*, copia l'indirizzo `postgresql://…` e incollalo qui (il pooler non serve, si toglie da solo):
    ```sh
-   PGHOST=ep-….eu-central-1.aws.neon.tech
-   PGUSER=…
-   PGPASSWORD=…
-   PGDATABASE=…
-   PGSSLMODE=require
-   SEGRETO=…          # openssl rand -hex 32; se i dati vengono da un altro server, lo stesso di là
-   ADMIN_PASSWORD=…   # openssl rand -base64 18
+   read -rs URL_NEON && export URL_NEON="${URL_NEON/-pooler/}"
    ```
-   Per gli avvisi si aggiungono `TELEGRAM_TOKEN` e `TELEGRAM_CANALI`, come in `.env.example`.
+2. **Segreti.** Dalla cartella principale crea `.env.cloudflare` (è escluso da Git, e se esiste già non viene toccato):
+   ```sh
+   node -e '
+   const u = new URL(process.env.URL_NEON.trim()), r = (n) => require("crypto").randomBytes(n).toString("hex")
+   const v = { PGHOST: u.hostname, PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: u.pathname.slice(1), PGSSLMODE: "require", SEGRETO: r(32), ADMIN_PASSWORD: r(16) }
+   if (Object.values(v).some((x) => !x || x.includes("*"))) throw new Error("indirizzo incompleto o password oscurata")
+   require("fs").writeFileSync(".env.cloudflare", Object.entries(v).map(([k, x]) => k + "=" + x + "\n").join(""), { mode: 0o600, flag: "wx" })
+   console.log("ok:", v.PGHOST)
+   '
+   unset URL_NEON
+   ```
+   Conserva `SEGRETO` e `ADMIN_PASSWORD` anche in un gestore di password. Se i dati vengono da un altro server, `SEGRETO` deve essere lo stesso di là. Per gli avvisi si aggiungono `TELEGRAM_TOKEN` e `TELEGRAM_CANALI`, come in `.env.example`.
 3. **Database.** Crea le tabelle e scarica distributori e negozi (qualche minuto):
    ```sh
-   cd api && npm ci && node --env-file=../.env.cloudflare src/manutenzione.ts && cd ..
+   (cd api && npm ci && node --env-file=../.env.cloudflare src/manutenzione.ts)
    ```
-4. **Sito e API.**
+   A dicembre 2026 carica circa 6.000 distributori e 7.000 negozi. Se un download fallisce si può rilanciare.
+4. **Accesso a Cloudflare.** Con un browser sullo stesso computer basta `npx wrangler@4 login`. Su un server senza browser, da [API Tokens](https://dash.cloudflare.com/profile/api-tokens) crea un token con il modello *Edit Cloudflare Workers*, lasciando i permessi proposti e mettendo una scadenza (serve solo per pubblicare), poi:
+   ```sh
+   read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
+   npx wrangler@4 whoami   # deve mostrare l'account giusto
+   ```
+   In *Workers & Pages* non va creato niente. Se nell'account c'è già un Worker chiamato `scorty`, la pubblicazione lo sovrascrive.
+5. **Sito e API.** Il nome del titolare è pubblico, nella pagina Privacy:
    ```sh
    (cd web && npm ci && VITE_TITOLARE="Nome Cognome" DOMINIO=scorty.it npm run build)
-   npx wrangler@4 login
    npx wrangler@4 deploy --secrets-file .env.cloudflare
    ```
-5. **Controllo** sull'indirizzo `….workers.dev` stampato alla fine: `/api/salute` risponde `{"ok":true}`, `/api/mappa` risponde 200, la mappa si vede e una segnalazione va a buon fine.
+6. **Controllo** sull'indirizzo `….workers.dev` stampato alla fine, da ripetere dopo una decina di minuti di pausa:
+   ```sh
+   SITO=https://scorty.….workers.dev
+   curl -s $SITO/api/salute; echo   # {"ok":true}
+   for i in 1 2 3 4 5; do curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" $SITO/api/mappa; done   # sempre 200
+   ```
+   Poi dal telefono: la mappa si vede e una segnalazione va a buon fine.
 
-Le volte dopo basta il punto 4, senza `login`. Se ci sono migrazioni nuove, prima il punto 3.
+Le volte dopo basta il punto 5, con un token ancora valido. Se ci sono migrazioni nuove, prima il punto 3.
 
 ## Dominio
 
@@ -73,7 +89,7 @@ Nei repository pubblici GitHub sospende i lavori programmati dopo 60 giorni senz
 
 ## Copie di sicurezza
 
-Non sono automatiche: Neon gratuito torna indietro solo di 6 ore. A mano, con `pg_dump` 17 e le variabili di `.env.cloudflare`, senza i «Ci vado»:
+Non sono automatiche: Neon gratuito torna indietro solo di 6 ore. A mano, con `pg_dump` della stessa versione del database (17) o più recente e le variabili di `.env.cloudflare`, senza i «Ci vado»:
 
 ```sh
 (set -a; . ./.env.cloudflare; pg_dump -Fc --no-owner --exclude-table-data=ci_vado -f backups/scorty-$(date +%F).dump)
